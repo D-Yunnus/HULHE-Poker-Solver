@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <array>
+#include <algorithm>
 
 #ifndef CARD_EVALUATION_H
 #define CARD_EVALUATION_H
@@ -71,6 +72,43 @@ constexpr uint32_t bitwise_card(
     const Suits suit)
 {
     return (1u << static_cast<uint16_t>(rank)) | (1u << (static_cast<uint16_t>(suit) + NUM_RANKS));
+}
+
+constexpr uint64_t key_hand
+(
+    const std::array<uint32_t, HOLE_SIZE + RIVER_SIZE>& cards
+)
+{
+    std::array<uint32_t, NUM_SUITS> rankMasks {};
+
+    for (const uint32_t card : cards)
+    {
+        const int suit = __builtin_ctz(card >> NUM_RANKS);
+        rankMasks[suit] |= (card & 0x1FFFu);
+    }
+
+    for (int i = 1; i < NUM_SUITS; ++i)
+    {
+        const uint32_t current = rankMasks[i];
+        int j = i - 1;
+
+        while (j >= 0 && rankMasks[j] > current)
+        {
+            rankMasks[j + 1] = rankMasks[j];
+            --j;
+        }
+
+        rankMasks[j + 1] = current;
+    }
+
+    uint64_t key = 0;
+
+    key |= static_cast<uint64_t>(rankMasks[0]);
+    key |= static_cast<uint64_t>(rankMasks[1]) << 13u;
+    key |= static_cast<uint64_t>(rankMasks[2]) << 26u;
+    key |= static_cast<uint64_t>(rankMasks[3]) << 39u;
+
+    return key;
 }
 
 template <const std::size_t N>
@@ -275,106 +313,74 @@ HandInfo determine_score(
     return info; 
 }
 
-// given two players best hands determine whether the Hero (p1) wins showdown
-inline winStatus compare_hands(
-    const HandInfo p1Info, const HandInfo p2Info)
+
+
+inline uint32_t index_hand_info
+(
+    const HandInfo& info
+)
 {
-    // highest rank wins
-    if (p1Info.pokerRank != p2Info.pokerRank)
-        return static_cast<winStatus>(p1Info.pokerRank > p2Info.pokerRank);
+    uint32_t score = 0;
+    score |= static_cast<uint32_t>(info.pokerRank) << 26u;
 
-    // in cases of the hero and villain having the same rank
-    switch (p1Info.pokerRank)
+    uint32_t bit = 1u;
+    switch (info.pokerRank)
     {
-    case STRAIGHT_FLUSH: // compare the straight's highest card
-    {
-        if (p1Info.straightHigh != p2Info.straightHigh)
-            return static_cast<winStatus>(p1Info.straightHigh > p2Info.straightHigh);
+    case STRAIGHT_FLUSH:
+        score |= (bit << info.straightHigh);
         break;
-    }
-    case FOUR_KIND: // compare the quads first then kickers
-    {
-        if (p1Info.quad != p2Info.quad)
-            return static_cast<winStatus>(p1Info.quad > p2Info.quad);
-        else if (p1Info.kickers[0] != p2Info.kickers[0])
-            return static_cast<winStatus>(p1Info.kickers[0] > p2Info.kickers[0]);
+    case FOUR_KIND:
+        score |= (bit << (13u + info.quad));
+        score |= (bit << info.kickers[0]);
         break;
-    }
-    case FULL_HOUSE: // compare the trip first then pair
-    {
-        if (p1Info.trip != p2Info.trip)
-            return static_cast<winStatus>(p1Info.trip > p2Info.trip);
-        else if (p1Info.highPair != p2Info.highPair)
-            return static_cast<winStatus>(p1Info.highPair > p2Info.highPair);
+    case FULL_HOUSE:
+        score |= (bit << (13u + info.trip));
+        score |= (bit << info.highPair);
         break;
-    }
-    case FLUSH: // compare the kickers
-    {
-        int count = 0;
-        for (int i = 0; i < 5; i++)
-        {
-            if (p1Info.kickers[count] != p2Info.kickers[count])
-                return static_cast<winStatus>(p1Info.kickers[count] > p2Info.kickers[count]);
-            ++count;
-        }
+    case FLUSH:
+        for (const int kicker : info.kickers)
+            score |= (bit << kicker);
         break;
-    }
-    case STRAIGHT: // same as straight flush
-    {
-        if (p1Info.straightHigh != p2Info.straightHigh)
-            return static_cast<winStatus>(p1Info.straightHigh > p2Info.straightHigh);
+    case STRAIGHT:
+        score |= (bit << info.straightHigh);
         break;
-    }
-    case THREE_KIND: // compare trip first then kickers
-    {
-        if (p1Info.trip != p2Info.trip)
-            return static_cast<winStatus>(p1Info.trip > p2Info.trip);
-        else if (p1Info.kickers[0] != p2Info.kickers[0])
-            return static_cast<winStatus>(p1Info.kickers[0] > p2Info.kickers[0]);
-        else if (p1Info.kickers[1] != p2Info.kickers[1])
-            return static_cast<winStatus>(p1Info.kickers[1] > p2Info.kickers[1]);
+    case THREE_KIND:
+        score |= (bit << (13u + info.trip));
+        score |= (bit << info.kickers[0]);
+        score |= (bit << info.kickers[1]);
         break;
-    }
-    case TWO_PAIR: // compare the high pair first then the low pair then the kicker
-    {
-        if (p1Info.highPair != p2Info.highPair)
-            return static_cast<winStatus>(p1Info.highPair > p2Info.highPair);
-        else if (p1Info.lowPair != p2Info.lowPair)
-            return static_cast<winStatus>(p1Info.lowPair > p2Info.lowPair);
-        else if (p1Info.kickers[0] != p2Info.kickers[0])
-            return static_cast<winStatus>(p1Info.kickers[0] > p2Info.kickers[0]);
+    case TWO_PAIR:
+        score |= (bit << (13u + info.highPair));
+        score |= (bit << (13u + info.lowPair));
+        score |= (bit << info.kickers[0]);
         break;
-    }
-    case PAIR: // compare pair first then kickers
-    {
-        if (p1Info.highPair != p2Info.highPair)
-            return static_cast<winStatus>(p1Info.highPair > p2Info.highPair);
-
-        int count = 0;
-        for (int i = 0; i < 3; i++)
-        {
-            if (p1Info.kickers[count] != p2Info.kickers[count])
-                return static_cast<winStatus>(p1Info.kickers[count] > p2Info.kickers[count]);
-            ++count;
-        }
+    case PAIR:
+        score |= (bit << (13u + info.highPair));
+        for (const int kicker : info.kickers)
+            score |= (bit << kicker);
         break;
-    }
-    case HIGH_CARD: // same as flush
-    {
-        int count = 0;
-        for (int i = 0; i < 5; i++)
-        {
-            if (p1Info.kickers[count] != p2Info.kickers[count])
-                return static_cast<winStatus>(p1Info.kickers[count] > p2Info.kickers[count]);
-            ++count;
-        }
-        break;
-    }
+    case HIGH_CARD:
+        for (const int kicker : info.kickers)
+            score |= (bit << kicker);
     default:
         break;
     }
 
-    // draw if no one can be a definitive victor the showdown
+    return score;
+}
+
+
+
+inline winStatus compare_hand_index
+(
+    const uint32_t& p1HandIndex,
+    const uint32_t& p2HandIndex
+)
+{
+    if (p1HandIndex > p2HandIndex)
+        return WIN;
+    if (p1HandIndex < p2HandIndex)
+        return LOSS;
     return DRAW;
 }
 

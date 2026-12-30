@@ -5,48 +5,39 @@
 #include <iostream>
 #include <filesystem>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <string>
-#include <sstream>
+#include <stdexcept>
 
 #include "constants/constants.h"
 #include "cfr/betting.h"
 
-// load csv bucket csv files
+// Load raw little-endian int32 bucket IDs, one per board index.
 template <std::size_t BOARD_NUM>
-std::array<int, BOARD_NUM> get_buckets()
+inline std::array<std::int32_t, BOARD_NUM> get_buckets_from_bin()
 {
-    // the csv files directory for each street
+    static_assert(std::endian::native == std::endian::little,
+                  "Bucket binary files require a little-endian host");
+
+    // The binary files directory for each street.
     std::filesystem::path path {};
     if (BOARD_NUM == NUM_FLOP_BOARDS)
-        path = "data/abstractions/flop_buckets.csv";
+        path = "data/abstractions/flop_buckets.bin";
     if (BOARD_NUM == NUM_TURN_BOARDS)
-        path = "data/abstractions/turn_buckets.csv";
+        path = "data/abstractions/turn_buckets.bin";
     if (BOARD_NUM == NUM_RIVER_BOARDS)
-        path = "data/abstractions/river_buckets.csv";
-    std::ifstream file(path);
+        path = "data/abstractions/river_buckets.bin";
 
-    // skip the first line
-    std::string line;
-    std::getline(file, line);
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+        throw std::runtime_error("Unable to open bucket file: " + path.string());
 
-    std::array<int, BOARD_NUM> bucketList {};
-    // enumerate over each card index of a street
-    for (int i = 0; i < BOARD_NUM; ++i)
-    {
-        // get csv row
-        std::getline(file, line);
-        // stream all characters in this row
-        std::stringstream s(line);
-        // parse the card index and the associated bucket
-        std::string idx {};
-        std::string bucket {};
-        std::getline(s, idx, ',');
-        std::getline(s, bucket, ',');
-
-        // fill list
-        bucketList[i] = std::stoi(bucket);
-
-    }
+    std::array<std::int32_t, BOARD_NUM> bucketList {};
+    file.read(reinterpret_cast<char*>(bucketList.data()),
+              static_cast<std::streamsize>(sizeof(bucketList)));
+    if (file.gcount() != static_cast<std::streamsize>(sizeof(bucketList)))
+        throw std::runtime_error("Bucket file has an unexpected size: " + path.string());
 
     return bucketList;
 }
@@ -54,9 +45,9 @@ std::array<int, BOARD_NUM> get_buckets()
 #ifndef BUCKETS
 #define BUCKETS
 
-const std::array<int, NUM_FLOP_BOARDS> FLOP_BUCKETS = get_buckets<NUM_FLOP_BOARDS>();
-const std::array<int, NUM_TURN_BOARDS> TURN_BUCKETS = get_buckets<NUM_TURN_BOARDS>();
-const std::array<int, NUM_RIVER_BOARDS> RIVER_BUCKETS = get_buckets<NUM_RIVER_BOARDS>();
+const std::array<std::int32_t, NUM_FLOP_BOARDS> FLOP_BUCKETS = get_buckets_from_bin<NUM_FLOP_BOARDS>();
+const std::array<std::int32_t, NUM_TURN_BOARDS> TURN_BUCKETS = get_buckets_from_bin<NUM_TURN_BOARDS>();
+const std::array<std::int32_t, NUM_RIVER_BOARDS> RIVER_BUCKETS = get_buckets_from_bin<NUM_RIVER_BOARDS>();
 
 #endif
 

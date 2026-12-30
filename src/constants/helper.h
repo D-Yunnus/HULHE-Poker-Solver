@@ -113,6 +113,17 @@ namespace helper
 
         return res;
     }
+
+    constexpr int count_trailing_zeros(uint32_t value)
+    {
+        int count = 0;
+        while ((value & 1u) == 0)
+        {
+            value >>= 1;
+            ++count;
+        }
+        return count;
+    }
 }
 
 #endif

@@ -1,5 +1,6 @@
 #include <iostream>
 #include <array>
+#include <random>
 
 #include "cfr/betting.h"
 #include "cfr/cfr.h"
@@ -7,6 +8,12 @@
 #include "metrics/equity.h"
 #include "evaluation/hand_evaluation.h"
 #include "cfr/loader.h"
+
+static std::mt19937 make_random_generator()
+{
+    std::random_device seed;
+    return std::mt19937{seed()};
+}
 
 void printCard
 (
@@ -122,7 +129,7 @@ class Engine
         double totalPlayerGain = 0;
         double totalAIGain = 0;
 
-        std::mt19937& randGen = rng();
+        std::mt19937 randGen = make_random_generator();
         std::vector<uint32_t> deck = construct_deck(std::array<uint32_t, 0> {});
 
         void game()
@@ -238,7 +245,7 @@ class Engine
             bool in = true;
             do
             {
-                const std::array<bool, NUM_ACTIONS> legalActions = legal_actions(streetHistory);
+                const std::array<bool, NUM_ACTIONS> legalActions = get_legal_actions(streetHistory);
                 std::cout << "What action do you want to play?\n\t";
                 for (int i = 0; i < NUM_ACTIONS; ++i)
                 {
@@ -349,7 +356,7 @@ class Engine
             std::array<double, NUM_ACTIONS> strategy = NODEMAP.find(infoIndex)->second.stratSum;
 
             double normalisation = 0;
-            std::array<bool, NUM_ACTIONS> legalActions = legal_actions(gameHistory.betHistories[gameHistory.street]);
+            std::array<bool, NUM_ACTIONS> legalActions = get_legal_actions(gameHistory.betHistories[gameHistory.street]);
             int numLegalActions = NUM_ACTIONS;
             for (int i = 0; i < NUM_ACTIONS; ++i)
             {
@@ -361,10 +368,8 @@ class Engine
                 normalisation += strategy[i];
             }
 
-            std::cout << normalisation << '\t';
             std::uniform_real_distribution<> dist(0, 1);
             double randNum = dist(randGen);
-            std::cout << randNum << '\t';
             double lowerbound = 0;
             double upperbound = 0;
             Actions a = CALL;

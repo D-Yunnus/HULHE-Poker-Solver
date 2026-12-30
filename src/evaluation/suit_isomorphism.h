@@ -34,8 +34,10 @@ struct SuitData
 // input suit configuration: <<c11, c12>, <c21, c22>, <c31, c32>, <c41, c42>>
 // an ordered configuration is <c11, c12> >= <c21, c22> >= <c31, c32> >= <c41, c42>
 // the order is such that <a1, a2> > <b1, b2>: if a1 > a2 or if a1=a2 then b1 > b2
-constexpr void constexpr_sort_config(
-    std::array<SuitData, NUM_SUITS>& config)
+constexpr void constexpr_sort_config
+(
+    std::array<SuitData, NUM_SUITS>& config
+)
 {
     // input <a1, a2>, <b1, b2> and return if <a1, a2> > <b1, b2>
     auto precedes = [](const SuitData& a, const SuitData& b) {
@@ -406,7 +408,7 @@ constexpr int index_cards(
         {
             multisetIndices[multiplicity] = suitIndices[j];
             ++multiplicity;
-            ++j;
+            ++j;                              
         }
 
         // dynamically compute local index over each multiset
@@ -448,6 +450,48 @@ constexpr int index_cards(
 
     // index = local index + offset
     return offset + localIndex;
+}
+
+inline int index_hole_cards
+(
+    const std::array<uint32_t, 7>& cards
+)
+{
+    constexpr uint32_t rankMask = (1u << NUM_RANKS) - 1;
+    const auto rankOf = [](const uint32_t card)
+    {
+        const uint32_t ranks = card & rankMask;
+        return helper::count_trailing_zeros(ranks);
+    };
+    const auto suitOf = [](const uint32_t card)
+    {
+        const uint32_t suits = card >> NUM_RANKS;
+        return helper::count_trailing_zeros(suits);
+    };
+
+    std::array<uint32_t, HOLE_SIZE> mask {};
+    mask[0] = rankOf(cards[0]);
+    mask[1] = rankOf(cards[1]);
+
+    if (mask[0] == mask[1])
+        return mask[0];
+
+    const uint32_t lowCard = std::min(mask[0], mask[1]);
+    const uint32_t highCard = std::max(mask[0], mask[1]);
+
+    int count = 0;
+    for (int i = 0; i < NUM_RANKS; ++i)
+    {
+        for (int j = i + 1; j < NUM_RANKS; ++j)
+        {
+            if (i == lowCard && j == highCard)
+                return suitOf(cards[0]) == suitOf(cards[1])
+                    ? NUM_RANKS + count
+                    : NUM_RANKS + helper::binCoeff(13,2) + count;
+            ++count;
+        }
+    }
+    return -1;
 }
 
 // UNINDEXING //

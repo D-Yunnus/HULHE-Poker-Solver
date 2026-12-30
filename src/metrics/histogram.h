@@ -1,144 +1,78 @@
-#include "evaluation/hand_evaluation.h"
-#include "metrics/equity.h"
-#include "constants/helper.h"
+#ifndef EQUITY_HISTOGRAM_H
+#define EQUITY_HISTOGRAM_H
 
 #include <cstdint>
 #include <array>
 #include <vector>
 #include <cmath>
 #include <algorithm>
-#include <string>
 
-#ifndef EQUITY_HISTOGRAM_H
-#define EQUITY_HISTOGRAM_H
+#include "evaluation/hand_evaluation.h"
+#include "evaluation/suit_isomorphism.h"
+#include "constants/helper.h"
+#include "metrics/load_equity.h"
+
 
 // construct the equity histogram
-template <const std::size_t BINNUMS, const std::size_t STREETSIZE>
-std::array<double, BINNUMS> compute_equity_histogram
+template <const std::size_t BIN_NUMS, const std::size_t STREET_SIZE>
+inline std::array<float, BIN_NUMS> equity_histogram
 (
-    const std::array<uint32_t, HOLE_SIZE>& holes,
-    const std::array<uint32_t, STREETSIZE>& street
+    const std::array<uint32_t, HOLE_SIZE + STREET_SIZE>& cards
 )
 {
+    static_assert(STREET_SIZE == TURN_SIZE || STREET_SIZE == FLOP_SIZE,
+        "equity histograms are supported only for flop and turn boards");
+    static_assert(BIN_NUMS > 0, "an equity histogram must have at least one bin");
 
-    static_assert((STREETSIZE == TURN_SIZE || STREETSIZE == FLOP_SIZE || STREETSIZE == 0), "invalid input (street) array size");
-
-    std::array<uint32_t, STREETSIZE + 1> nextStreet {};
-    for (std::size_t i = 0; i < STREETSIZE; ++i)
-    {
-        nextStreet[i] = street[i];
-        nextStreet[i] = street[i];
-    }
+    std::array<uint32_t, HOLE_SIZE + STREET_SIZE + 1> nextCards {};
+    for (int i = 0; i < HOLE_SIZE + STREET_SIZE; ++i)
+        nextCards[i] = cards[i];
 
     // construct a rank mask for all ranks present for each suit
     std::array<uint32_t, NUM_SUITS> suitRankMask {};
-    for (uint32_t card: holes)
+    for (const uint32_t card : cards)
     {
-        const int suit = __builtin_ctz(card & 0x1E000u) - NUM_RANKS;
-        suitRankMask[suit] |= (card &  0x1FFFu);
+        const int suit = __builtin_ctz(card >> NUM_RANKS);
+        suitRankMask[suit] |= (card & 0x1FFFu);
     }
-    for (uint32_t card: street)
-    {
-        const int suit = __builtin_ctz(card & 0x1E000u) - NUM_RANKS;
-        suitRankMask[suit] |= (card &  0x1FFFu);
-    }
+
+    constexpr float increment = 1.0f / static_cast<float>(NUM_CARDS - HOLE_SIZE - STREET_SIZE);
     
     // equity falls in interval [0,1]
     // divide this interval into bins
-    std::array<double, BINNUMS> histogram {};
+    std::array<float, BIN_NUMS> histogram {};
 
     // enumerate over drawing one additional community card
     for (int i = 0; i < NUM_CARDS; ++i)
     {
-        const int suit = i / 13;
-        const int rank = i % 13;
+        std::array<uint32_t, HOLE_SIZE + STREET_SIZE + 1> next = nextCards;
+
+        const int suit = i / NUM_RANKS;
+        const int rank = i % NUM_RANKS;
         const uint32_t card = bitwise_card(static_cast<Ranks>(rank), static_cast<Suits>(suit));
-        
-        // ignore any cards already known by p1
+
         if ((card & suitRankMask[suit]) != 0) continue;
 
-        // new street from drawing one additional community card
-        nextStreet[STREETSIZE] = card;
+        next[HOLE_SIZE + STREET_SIZE] = card;
+        const double equity = get_equity<STREET_SIZE + 1>(next);
 
-        // compute equity
-        const double equity = compute_equity_against_rand(holes, nextStreet);
+        int binIndex = static_cast<int>(equity * static_cast<double>(BIN_NUMS));
+        if (binIndex < 0)
+            binIndex = 0;
+        if (binIndex >= static_cast<int>(BIN_NUMS))
+            binIndex = static_cast<int>(BIN_NUMS) - 1;
 
-        // identify the bin the equity falls into
-        std::size_t binIndex = static_cast<std::size_t>(equity * static_cast<double>(BINNUMS));
-        // handle edge case where equity == 1.0
-        if (binIndex >= BINNUMS) binIndex = BINNUMS - 1;
-
-        // increment each bin and normalise over all possible additional card combinations
-        histogram[binIndex] += 1.0 / (52 - HOLE_SIZE - STREETSIZE);
+        histogram[binIndex] += increment;
     }
 
-    return histogram;
-}
-
-std::array<double, 3> compute_equity_histogram_river
-(
-    const std::array<uint32_t, HOLE_SIZE>& holes,
-    const std::array<uint32_t, RIVER_SIZE>& street
-)
-{
-    std::array<uint32_t, HOLE_SIZE + RIVER_SIZE> p1Cards {};
-    for (int i = 0; i < HOLE_SIZE; ++i)
-        p1Cards[i] = holes[i];
-    std::array<uint32_t, HOLE_SIZE + RIVER_SIZE> p2Cards {};
-    for (int i = 0; i < RIVER_SIZE; ++i)
-    {
-        p1Cards[i + HOLE_SIZE] = street[i];
-        p2Cards[i + HOLE_SIZE] = street[i];
-    }
-
-    std::array<uint32_t, NUM_SUITS> suitRankMask {};
-    for (uint32_t card: p1Cards)
-    {
-        const int suit = __builtin_ctz(card & 0x1E000u) - NUM_RANKS;
-        suitRankMask[suit] |= (card &  0x1FFFu);
-    }
-
-    const HandInfo p1Score = determine_score(p1Cards);
-
-    std::array<double, 3> histogram {};
-    int count {};
-    for (int i = 0; i < NUM_CARDS - 1; ++i)
-    {
-        std::array<uint32_t, NUM_SUITS> localMask = suitRankMask;
-        int suit = i / NUM_RANKS;
-        int rank = i % NUM_RANKS;
-        uint32_t card = bitwise_card(static_cast<Ranks>(rank), static_cast<Suits>(suit));
-
-        if ((card & localMask[suit]) != 0) continue;
-        p2Cards[0] = card;
-
-        for (int j = i + 1; j < NUM_CARDS; ++j)
-        {
-            suit = j / NUM_RANKS;
-            rank = j % NUM_RANKS;
-            card = bitwise_card(static_cast<Ranks>(rank), static_cast<Suits>(suit));
-
-            if ((card & localMask[suit]) != 0) continue;
-            p2Cards[1] = card;
-
-            int result = static_cast<int>(compare_hands(p1Score, determine_score(p2Cards)));
-            histogram[result] += 1;
-            ++count;
-        }
-    }
-    
-    for (int i = 0; i < 3; ++ i)
-    {
-        histogram[i] /= count;
-    }
     return histogram;
 }
 
 // computes Earth Mover's Distance (Wasserstein metric) between two equity histograms
-template <const std::size_t BINNUMS>
+template <typename Value, const std::size_t BINNUMS>
 double compute_EDM(
-    const std::array<double, BINNUMS>& histogram1,
-    const std::array<double, BINNUMS>& histogram2)
+    const std::array<Value, BINNUMS>& histogram1,
+    const std::array<Value, BINNUMS>& histogram2)
 {
     constexpr double binWidth = 1.0 / static_cast<double>(BINNUMS);
     double cumulativeDifference = 0.0;

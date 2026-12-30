@@ -14,6 +14,7 @@
 #define NUM_FLOP_BOARDS 1'286'792
 #define NUM_TURN_BOARDS 13'960'050
 #define NUM_RIVER_BOARDS 123'156'254
+#define NUM_SEVEN_CARD_HANDS 6'009'159
 
 #define STRAIGHT_SIZE 5
 
@@ -21,15 +22,10 @@
 #define SEED 42
 
 #define NUM_BINS 20
-#define NUM_BATCHES 10'000
 
-#define NUM_CSV_FLOP 4
-#define NUM_CSV_TURN 25
-#define NUM_CSV_RIVER 250
-
-#define NUM_FLOP_BUCKETS 500
-#define NUM_TURN_BUCKETS 500
-#define NUM_RIVER_BUCKETS 500
+#define NUM_FLOP_BUCKETS 10
+#define NUM_TURN_BUCKETS 10
+#define NUM_RIVER_BUCKETS 10
 
 #define NUM_BETTING_ROUNDS 4
 #define NUM_ACTIONS 3
@@ -39,5 +35,9 @@
 #define RAISE_CAP 4
 #define SMALL_BLIND_ANTE 1.0
 #define BIG_BLIND_ANTE 2.0
+
+#define ALPHA 1.5
+#define BETA 0.0
+#define GAMMA 2.0
 
 #endif

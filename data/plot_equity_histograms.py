@@ -1,4 +1,3 @@
-import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
@@ -7,44 +6,37 @@ NUM_FLOP_BOARDS = 1286792
 NUM_TURN_BOARDS = 13960050
 NUM_RIVER_BOARDS = 123156254
 
-def get_cvs_files(
-        street: str
-):
+HISTOGRAM_LAYOUT = {
+    "flop": (NUM_FLOP_BOARDS, 20),
+    "turn": (NUM_TURN_BOARDS, 20),
+    "river": (NUM_RIVER_BOARDS, 3),
+}
 
-    # csv histogram directory
-    dir = Path(__file__).resolve().parent / "histograms" / f"{street}_histograms"
+def get_histogram_path(
+        street: str):
 
-    # sort and store the csv files
-    csvFiles = sorted(
-        dir.glob(f"{street}_equity_histogram_*.csv"),
-        key = lambda path: path.stem.rsplit("_", 1)[1] # sort
-    )
+    return Path(__file__).resolve().parent / "bin" / "histograms" / f"{street}_histograms.bin"
 
-    return csvFiles
+
+def load_histograms_numpy(
+        street: str):
+
+    filePath = get_histogram_path(street)
+    num_histograms, num_bins = HISTOGRAM_LAYOUT[street]
+    expected_size = num_histograms * num_bins * np.dtype("<f4").itemsize
+
+    return np.memmap(filePath,
+                     dtype = "<f4",
+                     mode = "r",
+                     shape = (num_histograms, num_bins))
+
 
 def plot_histogram(
         index: int,
-        street: str,
-):
+        street: str):
 
-    csvFiles = get_cvs_files(street)
-    if street == "flop":
-        totalNumHistograms = NUM_FLOP_BOARDS
-    if street == "turn":
-        totalNumHistograms = NUM_TURN_BOARDS
-    if street == "river":
-        totalNumHistograms = NUM_RIVER_BOARDS
-
-    # load histograms into datafram
-    numHistogramsPerFile = totalNumHistograms // len(csvFiles)
-    csvFile = csvFiles[index // numHistogramsPerFile]
-    localCSVIndex = index % numHistogramsPerFile
-    row = pd.read_csv(
-        csvFile,
-        skiprows = range(1, localCSVIndex + 1),
-        nrows = 1
-    )
-    histogram = row.iloc[0, 1:].to_numpy(dtype = np.float32)
+    histograms = load_histograms_numpy(street)
+    histogram = np.asarray(histograms[index], dtype=np.float32)
 
     numbins = len(histogram)
     binwidth = 1 / numbins
