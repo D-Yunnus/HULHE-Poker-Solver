@@ -1,4 +1,5 @@
-# FREGLY Heads-Up Limit Hold'em (HULHE) Poker Solver
+# FREGLY 
+### Heads-Up Limit Hold'em (HULHE) Poker Solver
 
 ### To do
 - Comments
