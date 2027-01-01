@@ -1,4 +1,6 @@
-TODO
+# FREGLY Heads-Up Limit Hold'em (HULHE) Poker Solver
+
+### To do
 - Comments
 - Optimisation
 - Further cfr iterations and testing
